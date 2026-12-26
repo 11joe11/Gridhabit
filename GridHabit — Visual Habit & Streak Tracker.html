@@ -1,0 +1,1969 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GridHabit — Visual Habit & Streak Tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #111827;
+      --surface-2: #1a2234;
+      --border: #243044;
+      --text: #f3f4f6;
+      --muted: #94a3b8;
+      --cell-empty: #1e293b;
+      --cell-rest: #334155;
+      --cell-unsched: transparent;
+      --accent-glow: rgba(16, 185, 129, 0.25);
+    }
+    html.theme-light {
+      --bg: #f4f6fa;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --cell-empty: #e2e8f0;
+      --cell-rest: #cbd5e1;
+      --accent-glow: rgba(16, 185, 129, 0.18);
+    }
+    html.theme-blush {
+      --bg: #fdf2f6;
+      --surface: #ffffff;
+      --surface-2: #fce7f0;
+      --border: #f5d0e0;
+      --text: #3b1d2e;
+      --muted: #8b5c72;
+      --cell-empty: #f5dbe7;
+      --cell-rest: #e8c1d4;
+      --accent-glow: rgba(236, 72, 153, 0.2);
+    }
+    * { box-sizing: border-box; }
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+    .surface-card {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .surface-sub {
+      background-color: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .text-muted { color: var(--muted); }
+
+    /* Grid Cell Styling */
+    .habit-grid-scroll {
+      overflow-x: auto;
+      padding-bottom: 6px;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+    }
+    .habit-grid-scroll::-webkit-scrollbar { height: 6px; }
+    .habit-grid-scroll::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 999px;
+    }
+    .grid-cell {
+      width: 13px;
+      height: 13px;
+      border-radius: 3px;
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+      position: relative;
+      cursor: pointer;
+      border: 1px solid transparent;
+      flex-shrink: 0;
+    }
+    .grid-cell:hover {
+      transform: scale(1.28);
+      z-index: 10;
+      box-shadow: 0 0 0 2px var(--text);
+    }
+    .grid-cell.is-today {
+      box-shadow: 0 0 0 1.5px var(--text);
+    }
+    .grid-cell.is-empty {
+      background-color: var(--cell-empty);
+    }
+    .grid-cell.is-rest {
+      background-color: var(--cell-rest);
+      background-image: repeating-linear-gradient(
+        -45deg,
+        transparent,
+        transparent 2.5px,
+        rgba(255,255,255,0.22) 2.5px,
+        rgba(255,255,255,0.22) 4px
+      );
+    }
+    .grid-cell.is-unscheduled {
+      background-color: transparent;
+      border: 1px dashed var(--border);
+      opacity: 0.4;
+    }
+    .grid-cell.is-future {
+      background-color: transparent;
+      border: 1px solid transparent;
+      cursor: default;
+      pointer-events: none;
+    }
+    .grid-cell.is-recovered::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      right: 2px;
+      width: 3.5px;
+      height: 3.5px;
+      border-radius: 999px;
+      background-color: rgba(255,255,255,0.92);
+      box-shadow: 0 0 2px rgba(0,0,0,0.45);
+    }
+    .grid-cell.is-slip {
+      background-color: #ef4444 !important;
+    }
+    .grid-cell.read-only {
+      cursor: default;
+    }
+    .grid-cell.read-only:hover {
+      transform: scale(1.15);
+      box-shadow: none;
+    }
+
+    @keyframes popIn {
+      0% { transform: scale(0.7); }
+      60% { transform: scale(1.22); }
+      100% { transform: scale(1); }
+    }
+    .cell-pop { animation: popIn 0.24s ease-out; }
+
+    /* Modal Backdrop */
+    .modal-backdrop {
+      background: rgba(2, 6, 23, 0.72);
+      backdrop-filter: blur(4px);
+    }
+    .tooltip-float {
+      pointer-events: none;
+      position: fixed;
+      z-index: 100;
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      line-height: 1.35;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.35);
+      max-width: 240px;
+      transition: opacity 0.1s ease;
+    }
+  </style>
+</head>
+<body class="antialiased">
+  <div id="app" class="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
+    <!-- Top Header -->
+    <header class="flex flex-wrap items-center justify-between gap-3 mb-6">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/20 text-white font-extrabold text-lg select-none">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1.5" fill="currentColor" fill-opacity="0.35"/>
+            <rect x="14" y="3" width="7" height="7" rx="1.5" fill="currentColor"/>
+            <rect x="3" y="14" width="7" height="7" rx="1.5" fill="currentColor"/>
+            <rect x="14" y="14" width="7" height="7" rx="1.5" fill="currentColor" fill-opacity="0.65"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-xl font-bold tracking-tight leading-none">GridHabit</h1>
+            <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">Web</span>
+          </div>
+          <p class="text-xs text-muted mt-1" id="headerSubtitle">One square a day. Share streaks &amp; backdate any day.</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <button id="btnTheme" title="Switch theme (Dark / Light / Blush)" class="surface-card hover:opacity-85 px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 transition cursor-pointer">
+          <i data-lucide="palette" class="w-4 h-4"></i>
+          <span id="themeLabel" class="hidden sm:inline">Dark</span>
+        </button>
+        <button id="btnShareAll" title="Share overall progress card or link" class="surface-card hover:opacity-85 px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 transition cursor-pointer">
+          <i data-lucide="share-2" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">Share Profile</span>
+        </button>
+        <button id="btnSettings" title="Backup, GitHub Hosting &amp; Data" class="surface-card hover:opacity-85 px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 transition cursor-pointer">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">Backup</span>
+        </button>
+        <button id="btnNewHabit" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold px-3.5 py-2 rounded-xl text-xs sm:text-sm flex items-center gap-1.5 shadow-sm transition cursor-pointer">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span>New Habit</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Shared View Banner (hidden by default) -->
+    <div id="sharedBanner" class="hidden surface-card rounded-2xl p-4 mb-6 border-emerald-500/40 bg-emerald-500/5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+          <i data-lucide="eye" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <p class="text-sm font-semibold" id="sharedBannerTitle">Viewing a shared streak</p>
+          <p class="text-xs text-muted">Read-only snapshot shared via link. Cheer them on or add this habit to your own grid.</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <button id="btnCheer" class="bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer">
+          <span>👏</span>
+          <span>Cheer (<span id="cheerCount">0</span>)</span>
+        </button>
+        <button id="btnCloneShared" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer">
+          <i data-lucide="copy-plus" class="w-3.5 h-3.5"></i>
+          <span>Add to My Grid</span>
+        </button>
+        <button id="btnExitShared" class="surface-card hover:opacity-80 px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer">
+          My Habits
+        </button>
+      </div>
+    </div>
+
+    <!-- Stats Summary Row -->
+    <section id="statsRow" class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6"></section>
+
+    <!-- Combined Momentum Grid (collapsible) -->
+    <section id="combinedSection" class="surface-card rounded-2xl p-4 sm:p-5 mb-6">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <div class="flex items-center gap-2.5">
+          <i data-lucide="activity" class="w-4 h-4 text-emerald-400"></i>
+          <h2 class="text-sm font-semibold">Combined Activity Grid</h2>
+          <span class="text-xs text-muted" id="combinedSubtitle">All habits combined</span>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <div class="flex items-center gap-1.5 text-[11px] text-muted mr-2">
+            <span>Less</span>
+            <span class="w-2.5 h-2.5 rounded-[2px] inline-block" style="background:var(--cell-empty)"></span>
+            <span class="w-2.5 h-2.5 rounded-[2px] inline-block bg-emerald-500/35"></span>
+            <span class="w-2.5 h-2.5 rounded-[2px] inline-block bg-emerald-500/65"></span>
+            <span class="w-2.5 h-2.5 rounded-[2px] inline-block bg-emerald-500"></span>
+            <span>More</span>
+          </div>
+          <button id="btnToggleCombined" class="surface-sub px-2.5 py-1 rounded-lg text-[11px] font-medium hover:opacity-80 transition cursor-pointer">
+            Hide
+          </button>
+        </div>
+      </div>
+      <div id="combinedGridWrap" class="habit-grid-scroll"></div>
+    </section>
+
+    <!-- Toolbar: Filters & Range -->
+    <section id="toolbar" class="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <div class="flex items-center gap-1.5 flex-wrap" id="filterTabs">
+        <button data-filter="all" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer">All</button>
+        <button data-filter="due" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer">Due Today</button>
+        <button data-filter="done" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer">Done Today</button>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="text-xs text-muted hidden sm:inline">Range:</span>
+        <div class="surface-card rounded-xl p-1 flex items-center gap-0.5" id="rangeTabs">
+          <button data-range="90" class="range-btn px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer">90d</button>
+          <button data-range="180" class="range-btn px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer">6m</button>
+          <button data-range="365" class="range-btn px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer">1y</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Helper Hint -->
+    <p id="clickHint" class="text-[11px] text-muted mb-4 flex items-center gap-1.5">
+      <i data-lucide="mouse-pointer-click" class="w-3.5 h-3.5 text-emerald-400"></i>
+      <span>Click <strong>any square</strong> on a grid to mark a past day as done (even if you forgot!), log a rest day, or add a note. Recovered days show a tiny white dot.</span>
+    </p>
+
+    <!-- Habit Cards Container -->
+    <main id="habitsContainer" class="space-y-4"></main>
+
+    <!-- Empty State -->
+    <div id="emptyState" class="hidden surface-card rounded-2xl p-10 text-center">
+      <div class="text-4xl mb-3">🌱</div>
+      <h3 class="text-base font-semibold mb-1">No habits match this view</h3>
+      <p class="text-xs text-muted mb-4">Create a new habit or switch filters to start filling in squares.</p>
+      <button id="btnEmptyAdd" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold px-4 py-2 rounded-xl text-xs cursor-pointer">
+        + Create Habit
+      </button>
+    </div>
+
+    <!-- Footer -->
+    <footer class="mt-10 pt-5 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+      <span>Data is saved locally in your browser. Zero accounts, zero ads.</span>
+      <button id="btnOpenHostingGuide" class="hover:underline text-emerald-400 font-medium cursor-pointer">How to host on GitHub Pages</button>
+    </footer>
+  </div>
+
+  <!-- Tooltip -->
+  <div id="tooltip" class="tooltip-float opacity-0 hidden"></div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 z-[120] hidden transition-all duration-200">
+    <div class="surface-card px-4 py-2.5 rounded-xl shadow-xl border-emerald-500/40 flex items-center gap-2 text-xs font-medium">
+      <span id="toastIcon">✅</span>
+      <span id="toastText">Saved</span>
+    </div>
+  </div>
+
+  <!-- DAY EDITOR MODAL (Backdate / Recover / Rest / Note) -->
+  <div id="dayModal" class="fixed inset-0 z-50 hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="surface-card rounded-2xl w-full max-w-md p-5 shadow-2xl">
+      <div class="flex items-start justify-between gap-3 mb-4">
+        <div>
+          <div class="flex items-center gap-2">
+            <span id="dayModalEmoji" class="text-xl">🏃</span>
+            <h3 id="dayModalHabit" class="font-semibold text-base">Habit</h3>
+          </div>
+          <p id="dayModalDateLabel" class="text-xs text-muted mt-0.5">Date</p>
+        </div>
+        <button data-close="dayModal" class="p-1.5 rounded-lg hover:bg-[var(--surface-2)] text-muted cursor-pointer">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="mb-4">
+        <label class="block text-[11px] font-medium text-muted mb-1.5">Jump to any date</label>
+        <input id="dayModalDateInput" type="date" class="w-full surface-sub rounded-xl px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-emerald-500" />
+      </div>
+
+      <div class="mb-4">
+        <label class="block text-[11px] font-medium text-muted mb-1.5">Status for this day</label>
+        <div id="dayStatusButtons" class="grid grid-cols-3 gap-2"></div>
+      </div>
+
+      <label id="recoveredRow" class="flex items-center gap-2.5 p-2.5 rounded-xl surface-sub mb-4 cursor-pointer">
+        <input id="dayModalRecovered" type="checkbox" class="accent-emerald-500 w-4 h-4 rounded" />
+        <div class="text-xs">
+          <div class="font-medium">Mark as recovered (backdated)</div>
+          <div class="text-[11px] text-muted">Adds a subtle white dot for honest tracking</div>
+        </div>
+      </label>
+
+      <div class="mb-5">
+        <label class="block text-[11px] font-medium text-muted mb-1.5">Optional note / reason</label>
+        <input id="dayModalNote" type="text" maxlength="100" placeholder="e.g., Forgot to check in yesterday" class="w-full surface-sub rounded-xl px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-emerald-500" />
+      </div>
+
+      <div class="flex items-center justify-end gap-2">
+        <button data-close="dayModal" class="surface-sub px-3.5 py-2 rounded-xl text-xs font-medium hover:opacity-80 cursor-pointer">Cancel</button>
+        <button id="btnSaveDay" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold px-4 py-2 rounded-xl text-xs cursor-pointer">Save Day</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CREATE / EDIT HABIT MODAL -->
+  <div id="habitModal" class="fixed inset-0 z-50 hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="surface-card rounded-2xl w-full max-w-md p-5 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4">
+        <h3 id="habitModalTitle" class="font-semibold text-base">New Habit</h3>
+        <button data-close="habitModal" class="p-1.5 rounded-lg hover:bg-[var(--surface-2)] text-muted cursor-pointer">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="space-y-4">
+        <div>
+          <label class="block text-[11px] font-medium text-muted mb-1.5">Habit name</label>
+          <input id="habitNameInput" type="text" maxlength="50" placeholder="e.g., Read 20 pages" class="w-full surface-sub rounded-xl px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] font-medium text-muted mb-1.5">Habit type</label>
+            <select id="habitTypeInput" class="w-full surface-sub rounded-xl px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-emerald-500">
+              <option value="build">Build a habit</option>
+              <option value="quit">Quit a habit (log slips)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium text-muted mb-1.5">Emoji</label>
+            <input id="habitEmojiInput" type="text" maxlength="4" value="✨" class="w-full surface-sub rounded-xl px-3 py-2 text-sm text-center outline-none focus:ring-2 focus:ring-emerald-500" />
+          </div>
+        </div>
+
+        <div>
+          <div class="flex flex-wrap gap-1.5" id="emojiPicker"></div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-medium text-muted mb-1.5">Accent color</label>
+          <div class="flex flex-wrap gap-2" id="colorPicker"></div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-medium text-muted mb-1.5">Schedule</label>
+          <div class="flex flex-wrap gap-1.5 mb-2">
+            <button type="button" data-sched="daily" class="sched-preset surface-sub px-2.5 py-1 rounded-lg text-xs cursor-pointer">Every day</button>
+            <button type="button" data-sched="weekdays" class="sched-preset surface-sub px-2.5 py-1 rounded-lg text-xs cursor-pointer">Weekdays</button>
+            <button type="button" data-sched="weekends" class="sched-preset surface-sub px-2.5 py-1 rounded-lg text-xs cursor-pointer">Weekends</button>
+          </div>
+          <div class="grid grid-cols-7 gap-1" id="weekdayPicker"></div>
+          <p class="text-[11px] text-muted mt-1.5">Unscheduled days won't break your streak.</p>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-medium text-muted mb-1.5">Goal / personal memo (optional)</label>
+          <input id="habitNoteInput" type="text" maxlength="100" placeholder="e.g., Even 5 minutes counts" class="w-full surface-sub rounded-xl px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-emerald-500" />
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between gap-2 mt-6 pt-4 border-t border-[var(--border)]">
+        <button id="btnDeleteHabit" class="hidden text-rose-400 hover:bg-rose-500/10 px-3 py-2 rounded-xl text-xs font-medium cursor-pointer">
+          Delete
+        </button>
+        <div class="flex items-center gap-2 ml-auto">
+          <button data-close="habitModal" class="surface-sub px-3.5 py-2 rounded-xl text-xs font-medium hover:opacity-80 cursor-pointer">Cancel</button>
+          <button id="btnSaveHabit" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold px-4 py-2 rounded-xl text-xs cursor-pointer">Save Habit</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SHARE MODAL (PNG Card + Read-Only Link) -->
+  <div id="shareModal" class="fixed inset-0 z-50 hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="surface-card rounded-2xl w-full max-w-xl p-5 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4">
+        <h3 id="shareModalTitle" class="font-semibold text-base">Share Streak</h3>
+        <button data-close="shareModal" class="p-1.5 rounded-lg hover:bg-[var(--surface-2)] text-muted cursor-pointer">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="flex items-center gap-1 surface-sub rounded-xl p-1 mb-4">
+        <button data-sharetab="card" class="share-tab flex-1 py-1.5 rounded-lg text-xs font-medium cursor-pointer">Share Image Card</button>
+        <button data-sharetab="link" class="share-tab flex-1 py-1.5 rounded-lg text-xs font-medium cursor-pointer">Shareable Link</button>
+      </div>
+
+      <!-- Card Tab -->
+      <div id="shareTabCard">
+        <div class="rounded-xl overflow-hidden border border-[var(--border)] bg-slate-950 mb-4 flex items-center justify-center">
+          <canvas id="shareCanvas" width="900" height="480" class="w-full h-auto block"></canvas>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+          <div>
+            <label class="block text-[11px] font-medium text-muted mb-1">Card Style</label>
+            <div class="flex gap-1.5">
+              <button data-cardstyle="midnight" class="card-style-btn surface-sub px-2.5 py-1.5 rounded-lg text-xs cursor-pointer flex-1">Midnight</button>
+              <button data-cardstyle="gradient" class="card-style-btn surface-sub px-2.5 py-1.5 rounded-lg text-xs cursor-pointer flex-1">Aurora</button>
+              <button data-cardstyle="light" class="card-style-btn surface-sub px-2.5 py-1.5 rounded-lg text-xs cursor-pointer flex-1">Clean</button>
+            </div>
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium text-muted mb-1">Your Name / Handle (optional)</label>
+            <input id="shareAuthorInput" type="text" maxlength="32" placeholder="@yourname" class="w-full surface-sub rounded-xl px-3 py-1.5 text-xs outline-none focus:ring-2 focus:ring-emerald-500" />
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <button id="btnCopyShareText" class="surface-sub hover:opacity-85 px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 cursor-pointer">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy Caption
+          </button>
+          <button id="btnDownloadPng" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i> Download PNG
+          </button>
+        </div>
+      </div>
+
+      <!-- Link Tab -->
+      <div id="shareTabLink" class="hidden">
+        <p class="text-xs text-muted mb-3">
+          This link packs your habit grid directly into the URL hash—<strong>no server or database needed</strong>. Anyone with this link can view your streak (read-only), cheer you on, or clone the habit to their own grid.
+        </p>
+        <div class="flex gap-2 mb-3">
+          <input id="shareLinkInput" type="text" readonly class="flex-1 surface-sub rounded-xl px-3 py-2 text-xs font-mono outline-none" />
+          <button id="btnCopyShareLink" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold px-4 py-2 rounded-xl text-xs whitespace-nowrap cursor-pointer">
+            Copy Link
+          </button>
+        </div>
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <span class="text-[11px] text-muted">Works automatically once hosted on GitHub Pages!</span>
+          <button id="btnPreviewShared" class="surface-sub hover:opacity-85 px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5 cursor-pointer">
+            <i data-lucide="eye" class="w-3.5 h-3.5"></i> Preview Read-Only View
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS / BACKUP / GITHUB HOSTING MODAL -->
+  <div id="settingsModal" class="fixed inset-0 z-50 hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="surface-card rounded-2xl w-full max-w-lg p-5 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="font-semibold text-base">Backup &amp; GitHub Hosting</h3>
+        <button data-close="settingsModal" class="p-1.5 rounded-lg hover:bg-[var(--surface-2)] text-muted cursor-pointer">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="space-y-4">
+        <div class="surface-sub rounded-xl p-4">
+          <h4 class="text-xs font-semibold mb-1.5 flex items-center gap-1.5">
+            <i data-lucide="github" class="w-4 h-4"></i> Host this on GitHub Pages (Free, 2 mins)
+          </h4>
+          <ol class="text-xs text-muted space-y-1.5 list-decimal list-inside">
+            <li>Create a new public repository on <strong>github.com</strong> (e.g. <code class="text-emerald-400">gridhabit</code>).</li>
+            <li>Upload this file named <code class="text-emerald-400">index.html</code> (via <em>Add file → Upload files</em>) and commit.</li>
+            <li>Go to <strong>Settings → Pages</strong>, pick <strong>Deploy from a branch</strong>, select <code class="text-emerald-400">main</code> / <code class="text-emerald-400">/ (root)</code>, and hit <strong>Save</strong>.</li>
+            <li>Your live app URL (<code class="text-emerald-400">username.github.io/gridhabit</code>) goes live in ~1 minute—including shareable streak links!</li>
+          </ol>
+        </div>
+
+        <div class="surface-sub rounded-xl p-4">
+          <h4 class="text-xs font-semibold mb-2">Backup &amp; Restore Data</h4>
+          <div class="flex flex-wrap gap-2">
+            <button id="btnExportJson" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold px-3.5 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i> Export JSON
+            </button>
+            <label class="surface-card hover:opacity-85 px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 cursor-pointer">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i> Import JSON
+              <input id="importJsonInput" type="file" accept=".json,application/json" class="hidden" />
+            </label>
+          </div>
+          <p class="text-[11px] text-muted mt-2">Importing merges habits and preserves all marked dates without duplicates.</p>
+        </div>
+
+        <div class="surface-sub rounded-xl p-4 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 class="text-xs font-semibold">Reset Sample Data</h4>
+            <p class="text-[11px] text-muted">Reloads the 3 starter habits with realistic streaks.</p>
+          </div>
+          <button id="btnResetDemo" class="surface-card hover:text-rose-400 px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer">
+            Reset Demo
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const STORAGE_KEY = 'gridhabit_web_v1';
+      const THEMES = ['dark', 'light', 'blush'];
+      const COLORS = [
+        { name: 'Emerald', hex: '#10b981' },
+        { name: 'Sky', hex: '#0ea5e9' },
+        { name: 'Violet', hex: '#8b5cf6' },
+        { name: 'Rose', hex: '#f43f5e' },
+        { name: 'Amber', hex: '#f59e0b' },
+        { name: 'Teal', hex: '#14b8a6' },
+        { name: 'Indigo', hex: '#6366f1' },
+        { name: 'Orange', hex: '#f97316' }
+      ];
+      const EMOJIS = ['🏃','📚','💧','🧘','💻','✍️','🎸','🥗','😴','🧹','🧠','🎯','🚶','🏋️','🇬🇧','🚫'];
+      const DAY_NAMES = ['S','M','T','W','T','F','S'];
+      const MONTH_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+      // ---------- Date Helpers (Local Time, No UTC Drift) ----------
+      function toDateStr(d) {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+      }
+      function parseDateStr(str) {
+        const [y, m, d] = str.split('-').map(Number);
+        return new Date(y, m - 1, d);
+      }
+      function addDays(d, n) {
+        const copy = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+        copy.setDate(copy.getDate() + n);
+        return copy;
+      }
+      function todayDate() {
+        const now = new Date();
+        return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      }
+      function formatNiceDate(str) {
+        const d = parseDateStr(str);
+        return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+      }
+      function genId() {
+        return 'h_' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+      }
+
+      // ---------- State ----------
+      let state = {
+        theme: 'dark',
+        rangeDays: 180,
+        filter: 'all',
+        showCombined: true,
+        authorHandle: '',
+        habits: []
+      };
+
+      let sharedView = null; // { mode: 'habit'|'profile', habits: [], author: '', cheers: 0 }
+      let activeDayCtx = null; // { habitId, dateStr, selectedStatus }
+      let editingHabitId = null;
+      let shareTarget = null; // { mode: 'habit'|'profile', habitId: null, style: 'midnight', tab: 'card' }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.habits)) {
+              state = { ...state, ...parsed };
+              return;
+            }
+          }
+        } catch (e) {}
+        state.habits = buildStarterHabits();
+        saveState();
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {}
+      }
+
+      function buildStarterHabits() {
+        const today = todayDate();
+        const makeEntries = (daysBack, patternFn) => {
+          const entries = {};
+          for (let i = daysBack; i >= 0; i--) {
+            const d = addDays(today, -i);
+            const res = patternFn(i, d);
+            if (res) entries[toDateStr(d)] = res;
+          }
+          return entries;
+        };
+
+        return [
+          {
+            id: genId(),
+            name: 'Morning Walk',
+            emoji: '🚶',
+            color: '#10b981',
+            type: 'build',
+            schedule: [0,1,2,3,4,5,6],
+            note: '20 minutes outside before checking my phone',
+            createdAt: toDateStr(addDays(today, -120)),
+            entries: makeEntries(110, (i) => {
+              if (i === 0) return { s: 'done' };
+              if (i === 3) return { s: 'done', r: true, n: 'Forgot to log after walk!' };
+              if (i === 9) return { s: 'rest', n: 'Rainy rest day' };
+              if (i <= 21) return { s: 'done' };
+              if (i % 7 === 4 && i > 25) return null;
+              return (i * 13) % 5 !== 0 ? { s: 'done' } : null;
+            })
+          },
+          {
+            id: genId(),
+            name: 'Read 20 Pages',
+            emoji: '📚',
+            color: '#0ea5e9',
+            type: 'build',
+            schedule: [1,2,3,4,5],
+            note: 'Weekdays before bed',
+            createdAt: toDateStr(addDays(today, -120)),
+            entries: makeEntries(110, (i, d) => {
+              const dow = d.getDay();
+              if (dow === 0 || dow === 6) return null;
+              if (i === 0) return null; // Due today so user can click!
+              if (i === 2) return { s: 'done', r: true, n: 'Read on paper, logged later' };
+              if (i <= 18) return { s: 'done' };
+              return (i * 7) % 4 !== 0 ? { s: 'done' } : null;
+            })
+          },
+          {
+            id: genId(),
+            name: 'Drink 2L Water',
+            emoji: '💧',
+            color: '#8b5cf6',
+            type: 'build',
+            schedule: [0,1,2,3,4,5,6],
+            note: 'Keep a bottle on the desk',
+            createdAt: toDateStr(addDays(today, -90)),
+            entries: makeEntries(85, (i) => {
+              if (i === 0) return { s: 'done' };
+              if (i <= 11) return { s: 'done' };
+              if (i === 12) return { s: 'rest', n: 'Travel day' };
+              if (i <= 26) return { s: 'done' };
+              return (i * 11) % 6 !== 0 ? { s: 'done' } : null;
+            })
+          }
+        ];
+      }
+
+      // ---------- Stats Calculation ----------
+      function getDayStatus(habit, dateStr) {
+        const entry = habit.entries && habit.entries[dateStr];
+        if (entry) return entry.s; // 'done' | 'rest' | 'slip'
+        if (habit.type === 'quit') {
+          if (dateStr >= (habit.createdAt || '0000-01-01') && dateStr <= toDateStr(todayDate())) {
+            return 'done'; // clean day by default
+          }
+        }
+        return null;
+      }
+
+      function isScheduled(habit, dateObj) {
+        const sched = habit.schedule || [0,1,2,3,4,5,6];
+        return sched.includes(dateObj.getDay());
+      }
+
+      function calcStats(habit) {
+        const today = todayDate();
+        const todayStr = toDateStr(today);
+
+        // Current Streak
+        let current = 0;
+        let check = today;
+        for (let step = 0; step < 400; step++) {
+          const ds = toDateStr(check);
+          const status = getDayStatus(habit, ds);
+          const sched = isScheduled(habit, check);
+
+          if (status === 'done') {
+            current++;
+          } else if (status === 'rest') {
+            // pauses streak without breaking
+          } else if (status === 'slip') {
+            break;
+          } else {
+            // Empty / missed
+            if (step === 0) {
+              // Today not marked yet doesn't break a live streak
+            } else if (!sched) {
+              // Unscheduled day doesn't break streak
+            } else {
+              break;
+            }
+          }
+          check = addDays(check, -1);
+        }
+
+        // Best Streak & Total Done over last 365 days
+        let best = 0;
+        let run = 0;
+        let total = 0;
+        const start = addDays(today, -364);
+        for (let d = new Date(start); d <= today; d = addDays(d, 1)) {
+          const ds = toDateStr(d);
+          const status = getDayStatus(habit, ds);
+          const sched = isScheduled(habit, d);
+          if (status === 'done') {
+            run++;
+            total++;
+            if (run > best) best = run;
+          } else if (status === 'rest' || (!status && !sched)) {
+            // neutral
+          } else if (status === 'slip') {
+            run = 0;
+          } else {
+            if (ds !== todayStr) run = 0;
+          }
+        }
+
+        // Also count entries older than 365 days for total
+        if (habit.type === 'build' && habit.entries) {
+          const startStr = toDateStr(start);
+          Object.keys(habit.entries).forEach(k => {
+            if (k < startStr && habit.entries[k].s === 'done') total++;
+          });
+        }
+
+        // 30-day consistency rate (scheduled non-rest days)
+        let denom = 0;
+        let hits = 0;
+        for (let i = 0; i < 30; i++) {
+          const d = addDays(today, -i);
+          const ds = toDateStr(d);
+          if (!isScheduled(habit, d)) continue;
+          const status = getDayStatus(habit, ds);
+          if (status === 'rest') continue;
+          denom++;
+          if (status === 'done') hits++;
+        }
+        const rate30 = denom > 0 ? Math.round((hits / denom) * 100) : 0;
+        const doneToday = getDayStatus(habit, todayStr) === 'done';
+        const restToday = getDayStatus(habit, todayStr) === 'rest';
+        const slipToday = getDayStatus(habit, todayStr) === 'slip';
+
+        return { current, best, total, rate30, doneToday, restToday, slipToday };
+      }
+
+      // ---------- Theme ----------
+      function applyTheme() {
+        const html = document.documentElement;
+        html.classList.remove('dark', 'theme-light', 'theme-blush');
+        if (state.theme === 'dark') {
+          html.classList.add('dark');
+        } else if (state.theme === 'light') {
+          html.classList.add('theme-light');
+        } else {
+          html.classList.add('theme-blush');
+        }
+        const label = document.getElementById('themeLabel');
+        if (label) label.textContent = state.theme.charAt(0).toUpperCase() + state.theme.slice(1);
+      }
+
+      // ---------- Toast & Tooltip ----------
+      let toastTimer = null;
+      function showToast(msg, icon = '✅') {
+        const el = document.getElementById('toast');
+        document.getElementById('toastIcon').textContent = icon;
+        document.getElementById('toastText').textContent = msg;
+        el.classList.remove('hidden');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+      }
+
+      const tooltipEl = document.getElementById('tooltip');
+      function showTooltip(e, html) {
+        tooltipEl.innerHTML = html;
+        tooltipEl.classList.remove('hidden', 'opacity-0');
+        moveTooltip(e);
+      }
+      function moveTooltip(e) {
+        const x = Math.min(window.innerWidth - 255, e.clientX + 12);
+        const y = Math.max(10, e.clientY - 52);
+        tooltipEl.style.left = `${x}px`;
+        tooltipEl.style.top = `${y}px`;
+      }
+      function hideTooltip() {
+        tooltipEl.classList.add('opacity-0');
+        tooltipEl.classList.add('hidden');
+      }
+
+      // ---------- Build Grid Columns ----------
+      function buildDateColumns(rangeDays) {
+        const today = todayDate();
+        const rawStart = addDays(today, -(rangeDays - 1));
+        // Align start to Sunday for clean 7-row GitHub columns
+        const start = addDays(rawStart, -rawStart.getDay());
+        const weeks = [];
+        let cursor = new Date(start);
+        while (cursor <= today) {
+          const week = [];
+          for (let r = 0; r < 7; r++) {
+            week.push({
+              date: new Date(cursor),
+              str: toDateStr(cursor),
+              isFuture: cursor > today,
+              isToday: toDateStr(cursor) === toDateStr(today)
+            });
+            cursor = addDays(cursor, 1);
+          }
+          weeks.push(week);
+        }
+        return weeks;
+      }
+
+      function renderGridHTML(habit, weeks, readOnly = false) {
+        const monthLabels = weeks.map((w, idx) => {
+          const firstValid = w.find(c => !c.isFuture) || w[0];
+          const m = firstValid.date.getMonth();
+          const prevM = idx > 0 ? (weeks[idx - 1].find(c => !c.isFuture) || weeks[idx - 1][0]).date.getMonth() : -1;
+          if (idx === 0 && weeks.length > 1) {
+            const nextM = (weeks[1].find(c => !c.isFuture) || weeks[1][0]).date.getMonth();
+            if (nextM !== m) return '';
+          }
+          return m !== prevM ? MONTH_SHORT[m] : '';
+        });
+
+        let html = `<div class="inline-flex flex-col gap-1 min-w-max">`;
+        // Month header row
+        html += `<div class="flex gap-[3px] pl-6 text-[10px] text-muted leading-none mb-0.5">`;
+        monthLabels.forEach(lbl => {
+          html += `<div style="width:13px" class="overflow-visible whitespace-nowrap">${lbl}</div>`;
+        });
+        html += `</div>`;
+
+        // 7 rows (Sun..Sat)
+        html += `<div class="flex gap-1.5">`;
+        // Day labels
+        html += `<div class="flex flex-col gap-[3px] text-[10px] text-muted pr-1 select-none">`;
+        DAY_NAMES.forEach((dn, r) => {
+          html += `<div style="height:13px;line-height:13px">${(r === 1 || r === 3 || r === 5) ? dn : ''}</div>`;
+        });
+        html += `</div>`;
+
+        // Week columns
+        html += `<div class="flex gap-[3px]">`;
+        weeks.forEach(week => {
+          html += `<div class="flex flex-col gap-[3px]">`;
+          week.forEach(cell => {
+            if (cell.isFuture) {
+              html += `<div class="grid-cell is-future"></div>`;
+              return;
+            }
+            const entry = habit.entries && habit.entries[cell.str];
+            const status = getDayStatus(habit, cell.str);
+            const sched = isScheduled(habit, cell.date);
+            const classes = ['grid-cell'];
+            let style = '';
+            if (readOnly) classes.push('read-only');
+            if (cell.isToday) classes.push('is-today');
+
+            if (status === 'done') {
+              style = `background-color: ${habit.color};`;
+              if (entry && entry.r) classes.push('is-recovered');
+            } else if (status === 'rest') {
+              classes.push('is-rest');
+            } else if (status === 'slip') {
+              classes.push('is-slip');
+            } else if (!sched) {
+              classes.push('is-unscheduled');
+            } else {
+              classes.push('is-empty');
+            }
+
+            const noteSafe = entry && entry.n ? entry.n.replace(/"/g, '&quot;') : '';
+            const recFlag = entry && entry.r ? '1' : '0';
+            html += `<div class="${classes.join(' ')}" style="${style}"
+              data-habit="${habit.id}"
+              data-date="${cell.str}"
+              data-status="${status || (sched ? 'empty' : 'unscheduled')}"
+              data-recovered="${recFlag}"
+              data-note="${noteSafe}"></div>`;
+          });
+          html += `</div>`;
+        });
+        html += `</div></div></div>`;
+        return html;
+      }
+
+      function renderCombinedGrid(habits, weeks) {
+        const wrap = document.getElementById('combinedGridWrap');
+        if (!habits.length) {
+          wrap.innerHTML = `<p class="text-xs text-muted py-2">Add a habit to see your combined activity.</p>`;
+          return;
+        }
+        const monthLabels = weeks.map((w, idx) => {
+          const firstValid = w.find(c => !c.isFuture) || w[0];
+          const m = firstValid.date.getMonth();
+          const prevM = idx > 0 ? (weeks[idx - 1].find(c => !c.isFuture) || weeks[idx - 1][0]).date.getMonth() : -1;
+          if (idx === 0 && weeks.length > 1) {
+            const nextM = (weeks[1].find(c => !c.isFuture) || weeks[1][0]).date.getMonth();
+            if (nextM !== m) return '';
+          }
+          return m !== prevM ? MONTH_SHORT[m] : '';
+        });
+        let html = `<div class="inline-flex flex-col gap-1 min-w-max">`;
+        html += `<div class="flex gap-[3px] pl-6 text-[10px] text-muted leading-none mb-0.5">`;
+        monthLabels.forEach(lbl => {
+          html += `<div style="width:13px" class="overflow-visible whitespace-nowrap">${lbl}</div>`;
+        });
+        html += `</div><div class="flex gap-1.5">`;
+        html += `<div class="flex flex-col gap-[3px] text-[10px] text-muted pr-1 select-none">`;
+        DAY_NAMES.forEach((dn, r) => {
+          html += `<div style="height:13px;line-height:13px">${(r === 1 || r === 3 || r === 5) ? dn : ''}</div>`;
+        });
+        html += `</div><div class="flex gap-[3px]">`;
+
+        weeks.forEach(week => {
+          html += `<div class="flex flex-col gap-[3px]">`;
+          week.forEach(cell => {
+            if (cell.isFuture) {
+              html += `<div class="grid-cell is-future"></div>`;
+              return;
+            }
+            let doneCount = 0;
+            habits.forEach(h => {
+              if (getDayStatus(h, cell.str) === 'done') doneCount++;
+            });
+            const ratio = habits.length ? doneCount / habits.length : 0;
+            let style = '';
+            let cls = 'grid-cell read-only';
+            if (cell.isToday) cls += ' is-today';
+            if (doneCount === 0) {
+              cls += ' is-empty';
+            } else if (ratio <= 0.34) {
+              style = 'background-color: rgba(16,185,129,0.35);';
+            } else if (ratio <= 0.67) {
+              style = 'background-color: rgba(16,185,129,0.68);';
+            } else {
+              style = 'background-color: #10b981;';
+            }
+            html += `<div class="${cls}" style="${style}" data-combined="1" data-date="${cell.str}" data-done="${doneCount}" data-total="${habits.length}"></div>`;
+          });
+          html += `</div>`;
+        });
+        html += `</div></div></div>`;
+        wrap.innerHTML = html;
+      }
+
+      // ---------- Main Render ----------
+      function render() {
+        applyTheme();
+        const isShared = Boolean(sharedView);
+        const activeHabits = isShared ? sharedView.habits : state.habits;
+        const weeks = buildDateColumns(state.rangeDays);
+
+        // Toggle UI elements for Shared Mode vs Personal Mode
+        document.getElementById('sharedBanner').classList.toggle('hidden', !isShared);
+        document.getElementById('btnNewHabit').classList.toggle('hidden', isShared);
+        document.getElementById('btnShareAll').classList.toggle('hidden', isShared);
+        document.getElementById('toolbar').classList.toggle('hidden', isShared);
+        document.getElementById('clickHint').classList.toggle('hidden', isShared);
+        if (isShared) {
+          document.getElementById('cheerCount').textContent = sharedView.cheers || 0;
+          const who = sharedView.author ? `${sharedView.author}'s` : 'Shared';
+          document.getElementById('sharedBannerTitle').textContent =
+            sharedView.mode === 'profile'
+              ? `${who} habit profile (${activeHabits.length} habits)`
+              : `${who} streak: ${activeHabits[0]?.name || 'Habit'}`;
+        }
+
+        // Summary Stats Row
+        const allStats = activeHabits.map(h => calcStats(h));
+        const bestStreak = allStats.reduce((m, s) => Math.max(m, s.current), 0);
+        const bestEver = allStats.reduce((m, s) => Math.max(m, s.best), 0);
+        const todayObj = todayDate();
+        const dueTodayHabits = activeHabits.filter(h => isScheduled(h, todayObj));
+        const doneTodayCount = dueTodayHabits.filter(h => calcStats(h).doneToday).length;
+        const avgRate = allStats.length
+          ? Math.round(allStats.reduce((a, s) => a + s.rate30, 0) / allStats.length)
+          : 0;
+
+        document.getElementById('statsRow').innerHTML = `
+          <div class="surface-card rounded-2xl p-3.5 sm:p-4">
+            <div class="text-[11px] text-muted font-medium">Today's Progress</div>
+            <div class="text-xl sm:text-2xl font-bold mt-1">${doneTodayCount} <span class="text-sm font-medium text-muted">/ ${dueTodayHabits.length}</span></div>
+            <div class="text-[11px] text-emerald-400 mt-0.5">${dueTodayHabits.length && doneTodayCount === dueTodayHabits.length ? 'All done today! 🎉' : `${Math.max(0, dueTodayHabits.length - doneTodayCount)} remaining`}</div>
+          </div>
+          <div class="surface-card rounded-2xl p-3.5 sm:p-4">
+            <div class="text-[11px] text-muted font-medium">Best Active Streak</div>
+            <div class="text-xl sm:text-2xl font-bold mt-1">${bestStreak} <span class="text-sm font-medium text-muted">days</span></div>
+            <div class="text-[11px] text-muted mt-0.5">All-time best: ${bestEver}d</div>
+          </div>
+          <div class="surface-card rounded-2xl p-3.5 sm:p-4">
+            <div class="text-[11px] text-muted font-medium">30-Day Consistency</div>
+            <div class="text-xl sm:text-2xl font-bold mt-1">${avgRate}%</div>
+            <div class="w-full h-1.5 rounded-full bg-[var(--cell-empty)] mt-2 overflow-hidden">
+              <div class="h-full rounded-full bg-emerald-500 transition-all duration-300" style="width:${avgRate}%"></div>
+            </div>
+          </div>
+          <div class="surface-card rounded-2xl p-3.5 sm:p-4">
+            <div class="text-[11px] text-muted font-medium">Active Habits</div>
+            <div class="text-xl sm:text-2xl font-bold mt-1">${activeHabits.length}</div>
+            <div class="text-[11px] text-muted mt-0.5">${allStats.reduce((a, s) => a + s.total, 0)} total squares filled</div>
+          </div>
+        `;
+
+        // Combined Activity Section
+        const combSec = document.getElementById('combinedSection');
+        if (isShared && activeHabits.length < 2) {
+          combSec.classList.add('hidden');
+        } else {
+          combSec.classList.remove('hidden');
+          document.getElementById('combinedGridWrap').classList.toggle('hidden', !state.showCombined);
+          document.getElementById('btnToggleCombined').textContent = state.showCombined ? 'Hide' : 'Show';
+          document.getElementById('combinedSubtitle').textContent = `${activeHabits.length} habit${activeHabits.length === 1 ? '' : 's'} • Last ${state.rangeDays} days`;
+          if (state.showCombined) renderCombinedGrid(activeHabits, weeks);
+        }
+
+        // Filter & Range Tabs
+        document.querySelectorAll('.filter-btn').forEach(btn => {
+          const active = btn.dataset.filter === state.filter;
+          btn.className = `filter-btn px-3 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer ${
+            active ? 'bg-emerald-500 text-slate-950 font-semibold' : 'surface-card hover:opacity-80 text-muted'
+          }`;
+        });
+        document.querySelectorAll('.range-btn').forEach(btn => {
+          const active = Number(btn.dataset.range) === state.rangeDays;
+          btn.className = `range-btn px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+            active ? 'bg-emerald-500 text-slate-950 font-semibold' : 'text-muted hover:text-[var(--text)]'
+          }`;
+        });
+
+        // Filter Habit List
+        const filtered = isShared ? activeHabits : activeHabits.filter(h => {
+          const s = calcStats(h);
+          if (state.filter === 'due') return isScheduled(h, todayObj) && !s.doneToday && !s.restToday;
+          if (state.filter === 'done') return s.doneToday;
+          return true;
+        });
+
+        const container = document.getElementById('habitsContainer');
+        const emptyEl = document.getElementById('emptyState');
+
+        if (!filtered.length) {
+          container.innerHTML = '';
+          emptyEl.classList.remove('hidden');
+        } else {
+          emptyEl.classList.add('hidden');
+          container.innerHTML = filtered.map(habit => {
+            const st = calcStats(habit);
+            const schedLabel = (habit.schedule || []).length === 7
+              ? 'Daily'
+              : (habit.schedule || []).join(',') === '1,2,3,4,5'
+                ? 'Weekdays'
+                : (habit.schedule || []).join(',') === '0,6'
+                  ? 'Weekends'
+                  : (habit.schedule || []).map(i => ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][i]).join(', ');
+
+            const todayBtnLabel = habit.type === 'quit'
+              ? (st.slipToday ? 'Slip Logged' : 'Clean Today ✓')
+              : (st.doneToday ? 'Done Today' : st.restToday ? 'Rest Day' : 'Mark Today');
+
+            const todayBtnStyle = (habit.type === 'build' && st.doneToday) || (habit.type === 'quit' && !st.slipToday)
+              ? `background-color: ${habit.color}; color: #052e16;`
+              : (st.slipToday ? `background-color: #ef4444; color: #fff;` : '');
+
+            return `
+              <article class="surface-card rounded-2xl p-4 sm:p-5 transition">
+                <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
+                  <div class="flex items-start gap-3 min-w-0">
+                    <div class="w-10 h-10 rounded-xl flex items-center justify-center text-xl shrink-0" style="background-color: ${habit.color}22; border: 1px solid ${habit.color}44;">
+                      ${habit.emoji || '✨'}
+                    </div>
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-2 flex-wrap">
+                        <h3 class="font-semibold text-base truncate">${escapeHtml(habit.name)}</h3>
+                        <span class="text-[11px] px-2 py-0.5 rounded-full surface-sub text-muted">${schedLabel}</span>
+                        ${habit.type === 'quit' ? `<span class="text-[11px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400">Quit</span>` : ''}
+                      </div>
+                      <div class="flex items-center gap-3 text-xs text-muted mt-1 flex-wrap">
+                        <span class="font-medium text-[var(--text)]">🔥 ${st.current}d streak</span>
+                        <span>Best: ${st.best}d</span>
+                        <span>Total: ${st.total}</span>
+                        <span>30d: <strong style="color:${habit.color}">${st.rate30}%</strong></span>
+                      </div>
+                      ${habit.note ? `<p class="text-[11px] text-muted mt-1 truncate max-w-md">${escapeHtml(habit.note)}</p>` : ''}
+                    </div>
+                  </div>
+
+                  ${isShared ? '' : `
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <button data-action="toggleToday" data-id="${habit.id}" style="${todayBtnStyle}"
+                      class="${(!st.doneToday && habit.type === 'build') ? 'surface-sub hover:opacity-85' : 'font-semibold shadow-sm'} px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer">
+                      <i data-lucide="${habit.type === 'quit' ? (st.slipToday ? 'rotate-ccw' : 'shield-check') : (st.doneToday ? 'check-circle-2' : 'circle')}" class="w-3.5 h-3.5"></i>
+                      <span>${todayBtnLabel}</span>
+                    </button>
+                    <button data-action="logDate" data-id="${habit.id}" title="Mark a specific past day as done"
+                      class="surface-sub hover:opacity-85 px-2.5 py-1.5 rounded-xl text-xs flex items-center gap-1 cursor-pointer">
+                      <i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i>
+                      <span class="hidden sm:inline">Past Day</span>
+                    </button>
+                    <button data-action="share" data-id="${habit.id}" title="Share streak card or link"
+                      class="surface-sub hover:opacity-85 p-1.5 rounded-xl text-xs cursor-pointer">
+                      <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
+                    </button>
+                    <button data-action="edit" data-id="${habit.id}" title="Edit habit"
+                      class="surface-sub hover:opacity-85 p-1.5 rounded-xl text-xs cursor-pointer">
+                      <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                    </button>
+                  </div>`}
+                </div>
+
+                <div class="habit-grid-scroll">
+                  ${renderGridHTML(habit, weeks, isShared)}
+                </div>
+              </article>
+            `;
+          }).join('');
+        }
+
+        // Scroll grids smoothly to the right edge (today) so recent streaks are immediately visible
+        document.querySelectorAll('.habit-grid-scroll').forEach(el => {
+          el.scrollLeft = el.scrollWidth;
+        });
+
+        bindGridEvents();
+        if (window.lucide && typeof window.lucide.createIcons === 'function') {
+          window.lucide.createIcons();
+        }
+      }
+
+      function escapeHtml(str) {
+        return String(str || '').replace(/[&<>"']/g, m => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        })[m]);
+      }
+
+      // ---------- Grid Hover & Click Events ----------
+      function bindGridEvents() {
+        document.querySelectorAll('.grid-cell').forEach(cell => {
+          if (cell.classList.contains('is-future')) return;
+
+          cell.addEventListener('mouseenter', (e) => {
+            if (cell.dataset.combined) {
+              const d = formatNiceDate(cell.dataset.date);
+              showTooltip(e, `<div class="font-semibold">${d}</div><div>${cell.dataset.done} of ${cell.dataset.total} habits completed</div>`);
+              return;
+            }
+            const d = formatNiceDate(cell.dataset.date);
+            const status = cell.dataset.status;
+            const rec = cell.dataset.recovered === '1';
+            const note = cell.dataset.note;
+            const statusLabel = status === 'done'
+              ? (rec ? 'Done (recovered)' : 'Done')
+              : status === 'rest'
+                ? 'Rest day (streak paused)'
+                : status === 'slip'
+                  ? 'Slip logged'
+                  : status === 'unscheduled'
+                    ? 'Day off (unscheduled)'
+                    : 'Not marked — click to log';
+            let html = `<div class="font-semibold">${d}</div><div class="text-slate-300">${statusLabel}</div>`;
+            if (note) html += `<div class="text-emerald-300 mt-1 text-[11px]">“${escapeHtml(note)}”</div>`;
+            showTooltip(e, html);
+          });
+          cell.addEventListener('mousemove', moveTooltip);
+          cell.addEventListener('mouseleave', hideTooltip);
+
+          if (!cell.classList.contains('read-only') && cell.dataset.habit) {
+            cell.addEventListener('click', () => {
+              hideTooltip();
+              openDayModal(cell.dataset.habit, cell.dataset.date);
+            });
+          }
+        });
+      }
+
+      // ---------- Day Editor Modal (Backdate / Recover / Rest) ----------
+      function openDayModal(habitId, dateStr) {
+        const habit = state.habits.find(h => h.id === habitId);
+        if (!habit) return;
+        const entry = habit.entries && habit.entries[dateStr];
+        const todayStr = toDateStr(todayDate());
+        const isPast = dateStr < todayStr;
+        const currentStatus = entry ? entry.s : (habit.type === 'quit' ? 'done' : 'empty');
+
+        activeDayCtx = { habitId, dateStr, selectedStatus: currentStatus === 'empty' ? 'done' : currentStatus };
+
+        document.getElementById('dayModalEmoji').textContent = habit.emoji || '✨';
+        document.getElementById('dayModalHabit').textContent = habit.name;
+        document.getElementById('dayModalDateLabel').textContent =
+          dateStr === todayStr ? `Today — ${formatNiceDate(dateStr)}` : formatNiceDate(dateStr);
+        const dateInput = document.getElementById('dayModalDateInput');
+        dateInput.value = dateStr;
+        dateInput.max = todayStr;
+
+        const recCheckbox = document.getElementById('dayModalRecovered');
+        recCheckbox.checked = entry ? Boolean(entry.r) : isPast;
+        document.getElementById('dayModalNote').value = entry?.n || '';
+
+        renderDayStatusButtons(habit);
+        openModal('dayModal');
+      }
+
+      function renderDayStatusButtons(habit) {
+        const wrap = document.getElementById('dayStatusButtons');
+        const opts = habit.type === 'quit'
+          ? [
+              { id: 'done', label: 'Clean', icon: '✅' },
+              { id: 'slip', label: 'Slip', icon: '⚠️' },
+              { id: 'rest', label: 'Neutral', icon: '⏸️' }
+            ]
+          : [
+              { id: 'done', label: 'Done', icon: '✅' },
+              { id: 'rest', label: 'Rest Day', icon: '⏸️' },
+              { id: 'empty', label: 'Clear', icon: '⬜' }
+            ];
+
+        wrap.innerHTML = opts.map(o => {
+          const active = activeDayCtx.selectedStatus === o.id;
+          return `<button type="button" data-st="${o.id}" class="py-2.5 px-2 rounded-xl text-xs font-medium border transition cursor-pointer flex flex-col items-center gap-1 ${
+            active ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400' : 'surface-sub border-[var(--border)] text-muted hover:text-[var(--text)]'
+          }"><span class="text-base">${o.icon}</span><span>${o.label}</span></button>`;
+        }).join('');
+
+        wrap.querySelectorAll('button').forEach(btn => {
+          btn.addEventListener('click', () => {
+            activeDayCtx.selectedStatus = btn.dataset.st;
+            renderDayStatusButtons(habit);
+            document.getElementById('recoveredRow').classList.toggle('hidden', btn.dataset.st !== 'done' || habit.type === 'quit');
+          });
+        });
+
+        document.getElementById('recoveredRow').classList.toggle('hidden', activeDayCtx.selectedStatus !== 'done' || habit.type === 'quit');
+      }
+
+      document.getElementById('dayModalDateInput').addEventListener('change', (e) => {
+        if (!activeDayCtx || !e.target.value) return;
+        const todayStr = toDateStr(todayDate());
+        const newDate = e.target.value > todayStr ? todayStr : e.target.value;
+        openDayModal(activeDayCtx.habitId, newDate);
+      });
+
+      document.getElementById('btnSaveDay').addEventListener('click', () => {
+        if (!activeDayCtx) return;
+        const habit = state.habits.find(h => h.id === activeDayCtx.habitId);
+        if (!habit) return;
+        if (!habit.entries) habit.entries = {};
+
+        const ds = activeDayCtx.dateStr;
+        const st = activeDayCtx.selectedStatus;
+        const note = document.getElementById('dayModalNote').value.trim();
+        const recovered = document.getElementById('dayModalRecovered').checked;
+
+        if (st === 'empty') {
+          delete habit.entries[ds];
+        } else {
+          const obj = { s: st };
+          if (st === 'done' && recovered && habit.type === 'build') obj.r = true;
+          if (note) obj.n = note;
+          habit.entries[ds] = obj;
+        }
+        saveState();
+        closeModal('dayModal');
+        render();
+        const msg = st === 'done'
+          ? (recovered ? `Backdated ${formatNiceDate(ds)}!` : `Marked ${formatNiceDate(ds)} done!`)
+          : st === 'rest' ? 'Rest day logged — streak paused' : 'Day cleared';
+        showToast(msg, st === 'done' ? '🟩' : '⏸️');
+      });
+
+      // ---------- Toggle Today Quick Action ----------
+      function toggleToday(habitId) {
+        const habit = state.habits.find(h => h.id === habitId);
+        if (!habit) return;
+        if (!habit.entries) habit.entries = {};
+        const todayStr = toDateStr(todayDate());
+        const cur = getDayStatus(habit, todayStr);
+
+        if (habit.type === 'quit') {
+          if (cur === 'slip') {
+            delete habit.entries[todayStr];
+            showToast('Marked clean today!', '🛡️');
+          } else {
+            habit.entries[todayStr] = { s: 'slip' };
+            showToast('Slip logged for today', '⚠️');
+          }
+        } else {
+          if (cur === 'done') {
+            delete habit.entries[todayStr];
+            showToast('Today unchecked', '↩️');
+          } else {
+            habit.entries[todayStr] = { s: 'done' };
+            const st = calcStats(habit);
+            fireMiniConfetti();
+            showToast(st.current > 1 ? `${st.current}-day streak! 🔥` : 'Checked off for today!', '🎉');
+          }
+        }
+        saveState();
+        render();
+      }
+
+      function fireMiniConfetti() {
+        if (typeof window.confetti === 'function') {
+          window.confetti({ particleCount: 45, spread: 60, origin: { y: 0.72 } });
+        }
+      }
+
+      // ---------- Habit Create / Edit Modal ----------
+      let formColor = COLORS[0].hex;
+      let formSchedule = [0,1,2,3,4,5,6];
+
+      function initPickers() {
+        const emojiWrap = document.getElementById('emojiPicker');
+        emojiWrap.innerHTML = EMOJIS.map(em =>
+          `<button type="button" data-em="${em}" class="w-8 h-8 rounded-lg surface-sub hover:scale-110 transition text-base cursor-pointer flex items-center justify-center">${em}</button>`
+        ).join('');
+        emojiWrap.querySelectorAll('button').forEach(b => {
+          b.addEventListener('click', () => {
+            document.getElementById('habitEmojiInput').value = b.dataset.em;
+          });
+        });
+
+        renderColorPicker();
+        renderWeekdayPicker();
+
+        document.querySelectorAll('.sched-preset').forEach(btn => {
+          btn.addEventListener('click', () => {
+            if (btn.dataset.sched === 'daily') formSchedule = [0,1,2,3,4,5,6];
+            if (btn.dataset.sched === 'weekdays') formSchedule = [1,2,3,4,5];
+            if (btn.dataset.sched === 'weekends') formSchedule = [0,6];
+            renderWeekdayPicker();
+          });
+        });
+      }
+
+      function renderColorPicker() {
+        const wrap = document.getElementById('colorPicker');
+        wrap.innerHTML = COLORS.map(c =>
+          `<button type="button" data-hex="${c.hex}" title="${c.name}" class="w-7 h-7 rounded-full cursor-pointer transition ${
+            formColor === c.hex ? 'ring-2 ring-offset-2 ring-offset-[var(--surface)] ring-white scale-110' : 'opacity-80 hover:opacity-100'
+          }" style="background:${c.hex}"></button>`
+        ).join('');
+        wrap.querySelectorAll('button').forEach(b => {
+          b.addEventListener('click', () => {
+            formColor = b.dataset.hex;
+            renderColorPicker();
+          });
+        });
+      }
+
+      function renderWeekdayPicker() {
+        const labels = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+        const wrap = document.getElementById('weekdayPicker');
+        wrap.innerHTML = labels.map((lbl, idx) => {
+          const active = formSchedule.includes(idx);
+          return `<button type="button" data-d="${idx}" class="py-1.5 rounded-lg text-[11px] font-medium border cursor-pointer transition ${
+            active ? 'bg-emerald-500 text-slate-950 border-emerald-500 font-semibold' : 'surface-sub border-[var(--border)] text-muted'
+          }">${lbl}</button>`;
+        }).join('');
+        wrap.querySelectorAll('button').forEach(b => {
+          b.addEventListener('click', () => {
+            const idx = Number(b.dataset.d);
+            if (formSchedule.includes(idx)) {
+              if (formSchedule.length > 1) formSchedule = formSchedule.filter(x => x !== idx);
+            } else {
+              formSchedule = [...formSchedule, idx].sort();
+            }
+            renderWeekdayPicker();
+          });
+        });
+      }
+
+      function openHabitModal(habitId = null) {
+        editingHabitId = habitId;
+        const delBtn = document.getElementById('btnDeleteHabit');
+        if (habitId) {
+          const h = state.habits.find(x => x.id === habitId);
+          if (!h) return;
+          document.getElementById('habitModalTitle').textContent = 'Edit Habit';
+          document.getElementById('habitNameInput').value = h.name;
+          document.getElementById('habitTypeInput').value = h.type || 'build';
+          document.getElementById('habitEmojiInput').value = h.emoji || '✨';
+          document.getElementById('habitNoteInput').value = h.note || '';
+          formColor = h.color || COLORS[0].hex;
+          formSchedule = [...(h.schedule || [0,1,2,3,4,5,6])];
+          delBtn.classList.remove('hidden');
+        } else {
+          document.getElementById('habitModalTitle').textContent = 'New Habit';
+          document.getElementById('habitNameInput').value = '';
+          document.getElementById('habitTypeInput').value = 'build';
+          document.getElementById('habitEmojiInput').value = '✨';
+          document.getElementById('habitNoteInput').value = '';
+          formColor = COLORS[Math.floor(Math.random() * COLORS.length)].hex;
+          formSchedule = [0,1,2,3,4,5,6];
+          delBtn.classList.add('hidden');
+        }
+        renderColorPicker();
+        renderWeekdayPicker();
+        openModal('habitModal');
+        setTimeout(() => document.getElementById('habitNameInput').focus(), 60);
+      }
+
+      document.getElementById('btnSaveHabit').addEventListener('click', () => {
+        const name = document.getElementById('habitNameInput').value.trim();
+        if (!name) {
+          showToast('Please enter a habit name', '⚠️');
+          return;
+        }
+        const emoji = document.getElementById('habitEmojiInput').value.trim() || '✨';
+        const type = document.getElementById('habitTypeInput').value;
+        const note = document.getElementById('habitNoteInput').value.trim();
+
+        if (editingHabitId) {
+          const h = state.habits.find(x => x.id === editingHabitId);
+          if (h) {
+            h.name = name;
+            h.emoji = emoji;
+            h.type = type;
+            h.color = formColor;
+            h.schedule = [...formSchedule];
+            h.note = note;
+          }
+          showToast('Habit updated');
+        } else {
+          state.habits.unshift({
+            id: genId(),
+            name,
+            emoji,
+            type,
+            color: formColor,
+            schedule: [...formSchedule],
+            note,
+            createdAt: toDateStr(todayDate()),
+            entries: {}
+          });
+          showToast('Habit created!', '🌱');
+        }
+        saveState();
+        closeModal('habitModal');
+        render();
+      });
+
+      document.getElementById('btnDeleteHabit').addEventListener('click', () => {
+        if (!editingHabitId) return;
+        state.habits = state.habits.filter(h => h.id !== editingHabitId);
+        saveState();
+        closeModal('habitModal');
+        render();
+        showToast('Habit deleted', '🗑️');
+      });
+
+      // ---------- Share Modal (PNG Canvas + URL Hash Share Link) ----------
+      function encodeSharePayload(payload) {
+        const json = JSON.stringify(payload);
+        const bytes = new TextEncoder().encode(json);
+        let bin = '';
+        bytes.forEach(b => bin += String.fromCharCode(b));
+        return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      }
+      function decodeSharePayload(str) {
+        let b64 = str.replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4) b64 += '=';
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return JSON.parse(new TextDecoder().decode(bytes));
+      }
+
+      function compactHabitForShare(h) {
+        const cutoff = toDateStr(addDays(todayDate(), -180));
+        const entries = {};
+        if (h.entries) {
+          Object.keys(h.entries).forEach(k => {
+            if (k >= cutoff) entries[k] = { s: h.entries[k].s, ...(h.entries[k].r ? { r: 1 } : {}) };
+          });
+        }
+        return {
+          id: 'sh_' + h.id,
+          name: h.name,
+          emoji: h.emoji,
+          color: h.color,
+          type: h.type || 'build',
+          schedule: h.schedule || [0,1,2,3,4,5,6],
+          createdAt: h.createdAt,
+          entries
+        };
+      }
+
+      function openShareModal(mode, habitId = null) {
+        if (mode === 'habit' && !state.habits.find(h => h.id === habitId)) return;
+        shareTarget = { mode, habitId, style: 'midnight', tab: 'card' };
+        document.getElementById('shareAuthorInput').value = state.authorHandle || '';
+        document.getElementById('shareModalTitle').textContent =
+          mode === 'profile' ? 'Share Overall Streak Profile' : 'Share Habit Streak';
+        switchShareTab('card');
+        renderShareCanvas();
+        buildShareLink();
+        openModal('shareModal');
+      }
+
+      function switchShareTab(tab) {
+        shareTarget.tab = tab;
+        document.getElementById('shareTabCard').classList.toggle('hidden', tab !== 'card');
+        document.getElementById('shareTabLink').classList.toggle('hidden', tab !== 'link');
+        document.querySelectorAll('.share-tab').forEach(b => {
+          const active = b.dataset.sharetab === tab;
+          b.className = `share-tab flex-1 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition ${
+            active ? 'bg-emerald-500 text-slate-950 font-semibold' : 'text-muted'
+          }`;
+        });
+      }
+
+      function buildShareLink() {
+        const habits = shareTarget.mode === 'profile'
+          ? state.habits.slice(0, 6).map(compactHabitForShare)
+          : [compactHabitForShare(state.habits.find(h => h.id === shareTarget.habitId))];
+        const payload = {
+          m: shareTarget.mode,
+          a: state.authorHandle || '',
+          h: habits
+        };
+        const encoded = encodeSharePayload(payload);
+        const base = window.location.href.split('#')[0];
+        const url = `${base}#share=${encoded}`;
+        document.getElementById('shareLinkInput').value = url;
+        return { url, payload };
+      }
+
+      function renderShareCanvas() {
+        const canvas = document.getElementById('shareCanvas');
+        const ctx = canvas.getContext('2d');
+        const W = canvas.width, H = canvas.height;
+        const style = shareTarget.style;
+        const isLight = style === 'light';
+
+        // Background
+        if (style === 'gradient') {
+          const g = ctx.createLinearGradient(0, 0, W, H);
+          g.addColorStop(0, '#0f172a');
+          g.addColorStop(0.5, '#064e3b');
+          g.addColorStop(1, '#1e1b4b');
+          ctx.fillStyle = g;
+        } else if (style === 'light') {
+          ctx.fillStyle = '#f8fafc';
+        } else {
+          ctx.fillStyle = '#0b0f17';
+        }
+        ctx.fillRect(0, 0, W, H);
+
+        // Card frame
+        ctx.fillStyle = isLight ? '#ffffff' : 'rgba(255,255,255,0.04)';
+        ctx.strokeStyle = isLight ? '#e2e8f0' : 'rgba(255,255,255,0.1)';
+        ctx.lineWidth = 2;
+        roundRect(ctx, 28, 28, W - 56, H - 56, 26);
+        ctx.fill();
+        ctx.stroke();
+
+        const targetHabit = shareTarget.mode === 'habit'
+          ? state.habits.find(h => h.id === shareTarget.habitId)
+          : null;
+        const accent = targetHabit ? targetHabit.color : '#10b981';
+
+        const textMain = isLight ? '#0f172a' : '#f8fafc';
+        const textMuted = isLight ? '#64748b' : '#94a3b8';
+        const cellEmpty = isLight ? '#e2e8f0' : 'rgba(255,255,255,0.08)';
+
+        // Title
+        ctx.fillStyle = textMain;
+        ctx.font = 'bold 34px Inter, system-ui, sans-serif';
+        const title = targetHabit ? `${targetHabit.emoji}  ${targetHabit.name}` : `✨  My Habit Grid`;
+        ctx.fillText(title, 64, 96);
+
+        // Handle / Brand
+        ctx.fillStyle = textMuted;
+        ctx.font = '500 18px Inter, system-ui, sans-serif';
+        const authorTxt = state.authorHandle ? `${state.authorHandle}  •  GridHabit` : 'GridHabit';
+        ctx.fillText(authorTxt, 64, 128);
+
+        // Stats Row
+        let stat1, stat2, stat3;
+        if (targetHabit) {
+          const st = calcStats(targetHabit);
+          stat1 = { label: 'CURRENT STREAK', val: `${st.current} days` };
+          stat2 = { label: 'BEST STREAK', val: `${st.best} days` };
+          stat3 = { label: '30-DAY RATE', val: `${st.rate30}%` };
+        } else {
+          const allS = state.habits.map(calcStats);
+          const best = allS.reduce((m, s) => Math.max(m, s.current), 0);
+          const tot = allS.reduce((a, s) => a + s.total, 0);
+          const avg = allS.length ? Math.round(allS.reduce((a, s) => a + s.rate30, 0) / allS.length) : 0;
+          stat1 = { label: 'TOP STREAK', val: `${best} days` };
+          stat2 = { label: 'TOTAL SQUARES', val: `${tot}` };
+          stat3 = { label: '30-DAY AVG', val: `${avg}%` };
+        }
+
+        [stat1, stat2, stat3].forEach((item, idx) => {
+          const x = 64 + idx * 255;
+          ctx.fillStyle = textMuted;
+          ctx.font = '600 13px Inter, system-ui, sans-serif';
+          ctx.fillText(item.label, x, 178);
+          ctx.fillStyle = idx === 0 ? accent : textMain;
+          ctx.font = '800 32px Inter, system-ui, sans-serif';
+          ctx.fillText(item.val, x, 214);
+        });
+
+        // Mini Contribution Grid (26 weeks x 7 days)
+        const weeks = buildDateColumns(182);
+        const startX = 64;
+        const startY = 252;
+        const size = 21;
+        const gap = 6;
+        const usableWeeks = weeks.slice(-28);
+
+        usableWeeks.forEach((week, col) => {
+          week.forEach((cell, row) => {
+            if (cell.isFuture) return;
+            const x = startX + col * (size + gap);
+            const y = startY + row * (size + gap);
+            let filled = false;
+            let fillCol = cellEmpty;
+
+            if (targetHabit) {
+              const st = getDayStatus(targetHabit, cell.str);
+              if (st === 'done') { fillCol = accent; filled = true; }
+              else if (st === 'rest') { fillCol = isLight ? '#cbd5e1' : '#334155'; }
+            } else {
+              let c = 0;
+              state.habits.forEach(h => { if (getDayStatus(h, cell.str) === 'done') c++; });
+              if (c > 0) {
+                filled = true;
+                const r = c / Math.max(1, state.habits.length);
+                fillCol = r <= 0.34 ? 'rgba(16,185,129,0.4)' : r <= 0.67 ? 'rgba(16,185,129,0.72)' : '#10b981';
+              }
+            }
+
+            ctx.fillStyle = fillCol;
+            roundRect(ctx, x, y, size, size, 5);
+            ctx.fill();
+            if (targetHabit && filled && targetHabit.entries?.[cell.str]?.r) {
+              ctx.fillStyle = 'rgba(255,255,255,0.9)';
+              ctx.beginPath();
+              ctx.arc(x + size - 5, y + 5, 2.3, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          });
+        });
+
+        // Style button active state
+        document.querySelectorAll('.card-style-btn').forEach(b => {
+          const active = b.dataset.cardstyle === style;
+          b.className = `card-style-btn px-2.5 py-1.5 rounded-lg text-xs cursor-pointer flex-1 transition ${
+            active ? 'bg-emerald-500 text-slate-950 font-semibold' : 'surface-sub text-muted'
+          }`;
+        });
+      }
+
+      function roundRect(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+      }
+
+      function copyText(text, msg = 'Copied to clipboard!') {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => showToast(msg, '📋')).catch(() => fallbackCopy(text, msg));
+        } else {
+          fallbackCopy(text, msg);
+        }
+      }
+      function fallbackCopy(text, msg) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); showToast(msg, '📋'); } catch (e) { showToast('Copy manually from the box', 'ℹ️'); }
+        document.body.removeChild(ta);
+      }
+
+      // ---------- Modal Helpers ----------
+      function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+      function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+      // ---------- Check URL Hash for Shared View ----------
+      function checkHashShare() {
+        const hash = window.location.hash || '';
+        if (hash.startsWith('#share=')) {
+          try {
+            const payload = decodeSharePayload(hash.slice(7));
+            if (payload && Array.isArray(payload.h) && payload.h.length) {
+              sharedView = {
+                mode: payload.m || 'habit',
+                author: payload.a || '',
+                habits: payload.h,
+                cheers: 0
+              };
+            }
+          } catch (e) {
+            sharedView = null;
+          }
+        }
+      }
+
+      // ---------- Event Wiring ----------
+      document.querySelectorAll('[data-close]').forEach(btn => {
+        btn.addEventListener('click', () => closeModal(btn.dataset.close));
+      });
+      ['dayModal', 'habitModal', 'shareModal', 'settingsModal'].forEach(id => {
+        document.getElementById(id).addEventListener('click', (e) => {
+          if (e.target.id === id) closeModal(id);
+        });
+      });
+
+      document.getElementById('btnTheme').addEventListener('click', () => {
+        const idx = THEMES.indexOf(state.theme);
+        state.theme = THEMES[(idx + 1) % THEMES.length];
+        saveState();
+        render();
+      });
+
+      document.getElementById('btnNewHabit').addEventListener('click', () => openHabitModal());
+      document.getElementById('btnEmptyAdd').addEventListener('click', () => openHabitModal());
+      document.getElementById('btnShareAll').addEventListener('click', () => openShareModal('profile'));
+      document.getElementById('btnSettings').addEventListener('click', () => openModal('settingsModal'));
+      document.getElementById('btnOpenHostingGuide').addEventListener('click', () => openModal('settingsModal'));
+
+      document.getElementById('btnToggleCombined').addEventListener('click', () => {
+        state.showCombined = !state.showCombined;
+        saveState();
+        render();
+      });
+
+      document.querySelectorAll('.filter-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.filter = btn.dataset.filter;
+          saveState();
+          render();
+        });
+      });
+
+      document.querySelectorAll('.range-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.rangeDays = Number(btn.dataset.range);
+          saveState();
+          render();
+        });
+      });
+
+      // Delegated clicks inside habit cards
+      document.getElementById('habitsContainer').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-action]');
+        if (!btn) return;
+        const id = btn.dataset.id;
+        const action = btn.dataset.action;
+        if (action === 'toggleToday') toggleToday(id);
+        if (action === 'logDate') openDayModal(id, toDateStr(todayDate()));
+        if (action === 'edit') openHabitModal(id);
+        if (action === 'share') openShareModal('habit', id);
+      });
+
+      // Share modal events
+      document.querySelectorAll('.share-tab').forEach(b => {
+        b.addEventListener('click', () => switchShareTab(b.dataset.sharetab));
+      });
+      document.querySelectorAll('.card-style-btn').forEach(b => {
+        b.addEventListener('click', () => {
+          shareTarget.style = b.dataset.cardstyle;
+          renderShareCanvas();
+        });
+      });
+      document.getElementById('shareAuthorInput').addEventListener('input', (e) => {
+        state.authorHandle = e.target.value.trim();
+        saveState();
+        renderShareCanvas();
+        buildShareLink();
+      });
+      document.getElementById('btnDownloadPng').addEventListener('click', () => {
+        const canvas = document.getElementById('shareCanvas');
+        const link = document.createElement('a');
+        const label = shareTarget.mode === 'habit'
+          ? (state.habits.find(h => h.id === shareTarget.habitId)?.name || 'habit')
+          : 'gridhabit-profile';
+        link.download = `${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-streak.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+        showToast('PNG card downloaded!', '🖼️');
+      });
+      document.getElementById('btnCopyShareText').addEventListener('click', () => {
+        if (shareTarget.mode === 'habit') {
+          const h = state.habits.find(x => x.id === shareTarget.habitId);
+          const st = calcStats(h);
+          copyText(`${h.emoji} ${h.name}: ${st.current}-day streak! (${st.rate30}% consistency over 30 days) #GridHabit`, 'Caption copied!');
+        } else {
+          const best = state.habits.reduce((m, h) => Math.max(m, calcStats(h).current), 0);
+          copyText(`Keeping my habits going on GridHabit — top active streak: ${best} days across ${state.habits.length} habits! 🔥`, 'Caption copied!');
+        }
+      });
+      document.getElementById('btnCopyShareLink').addEventListener('click', () => {
+        const { url } = buildShareLink();
+        copyText(url, 'Shareable streak link copied!');
+      });
+      document.getElementById('btnPreviewShared').addEventListener('click', () => {
+        const { payload } = buildShareLink();
+        sharedView = { mode: payload.m, author: payload.a, habits: payload.h, cheers: 0 };
+        closeModal('shareModal');
+        render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+
+      // Shared Banner buttons
+      document.getElementById('btnCheer').addEventListener('click', () => {
+        if (!sharedView) return;
+        sharedView.cheers = (sharedView.cheers || 0) + 1;
+        document.getElementById('cheerCount').textContent = sharedView.cheers;
+        fireMiniConfetti();
+        showToast('Sent a cheer! 👏', '🎉');
+      });
+      document.getElementById('btnCloneShared').addEventListener('click', () => {
+        if (!sharedView) return;
+        sharedView.habits.forEach(h => {
+          state.habits.unshift({
+            ...JSON.parse(JSON.stringify(h)),
+            id: genId(),
+            entries: {},
+            createdAt: toDateStr(todayDate())
+          });
+        });
+        sharedView = null;
+        if (window.location.hash.startsWith('#share=')) {
+          try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) {}
+        }
+        saveState();
+        render();
+        showToast('Added to your grid!', '🌱');
+      });
+      document.getElementById('btnExitShared').addEventListener('click', () => {
+        sharedView = null;
+        if (window.location.hash.startsWith('#share=')) {
+          try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) {}
+        }
+        render();
+      });
+
+      // Backup / Restore / Reset
+      document.getElementById('btnExportJson').addEventListener('click', () => {
+        const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `gridhabit-backup-${toDateStr(todayDate())}.json`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast('Backup JSON downloaded', '💾');
+      });
+      document.getElementById('importJsonInput').addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const data = JSON.parse(reader.result);
+            if (!data || !Array.isArray(data.habits)) throw new Error('Invalid');
+            // Merge by habit name + id
+            let added = 0;
+            data.habits.forEach(incoming => {
+              const existing = state.habits.find(h => h.id === incoming.id || h.name === incoming.name);
+              if (existing) {
+                existing.entries = { ...(incoming.entries || {}), ...(existing.entries || {}) };
+              } else {
+                state.habits.push(incoming);
+                added++;
+              }
+            });
+            saveState();
+            render();
+            closeModal('settingsModal');
+            showToast(`Merged backup (${added} new habits)`, '✅');
+          } catch (err) {
+            showToast('Invalid JSON backup file', '⚠️');
+          }
+          e.target.value = '';
+        };
+        reader.readAsText(file);
+      });
+      document.getElementById('btnResetDemo').addEventListener('click', () => {
+        state.habits = buildStarterHabits();
+        saveState();
+        closeModal('settingsModal');
+        render();
+        showToast('Starter habits restored', '🔄');
+      });
+
+      // ---------- Init ----------
+      initPickers();
+      loadState();
+      checkHashShare();
+      render();
+    })();
+  </script>
+</body>
+</html>
